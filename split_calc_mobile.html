@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>分帳計算器（手機版）</title>
+<style>
+body {
+  font-family: "Noto Sans TC", sans-serif;
+  background: #f7f7f7;
+  padding: 1rem;
+  max-width: 600px;
+  margin: auto;
+}
+h1 {
+  text-align: center;
+  font-size: 1.6rem;
+  margin-bottom: 1rem;
+}
+label {
+  display: block;
+  font-weight: bold;
+  margin-top: 1rem;
+  color: #333;
+}
+input, textarea, button {
+  width: 100%;
+  padding: 0.7rem;
+  margin-top: 0.4rem;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  font-size: 1rem;
+  box-sizing: border-box;
+}
+button {
+  background: #0078d7;
+  color: white;
+  border: none;
+  margin-top: 1rem;
+  font-size: 1.1rem;
+  border-radius: 6px;
+  padding: 0.8rem;
+}
+button:hover {
+  background: #005fa3;
+}
+pre {
+  background: white;
+  padding: 1rem;
+  border-radius: 6px;
+  border: 1px solid #ccc;
+  margin-top: 1.5rem;
+  white-space: pre-wrap;
+  font-size: 1rem;
+}
+small {
+  display: block;
+  margin-top: 0.3rem;
+  color: #777;
+  font-size: 0.9rem;
+}
+</style>
+</head>
+<body>
+
+<h1>📊 分帳計算器（手機版）</h1>
+
+<label>輸入人名（用逗號分隔）</label>
+<input id="names" placeholder="例如：朱, 婉, 柏, 品, 舒, 豪">
+
+<label>輸入各自支付金額（順序要與人名一致）</label>
+<input id="payments" placeholder="例如：588, 559, 3050, 0, 0, 0">
+
+<label>設定組合（用 + 號連結人名，組與組之間用逗號分隔）</label>
+<input id="groups" placeholder="例如：品+婉, 柏+舒">
+<small>（可留白表示無組合）</small>
+
+<button onclick="calculate()">計算結果</button>
+<button onclick="clearData()" style="background:#999;">清除資料</button>
+
+<pre id="result">請輸入資料後按「計算結果」</pre>
+
+<script>
+function saveData() {
+  const data = {
+    names: document.getElementById('names').value,
+    payments: document.getElementById('payments').value,
+    groups: document.getElementById('groups').value
+  };
+  localStorage.setItem('splitData', JSON.stringify(data));
+}
+
+function loadData() {
+  const data = localStorage.getItem('splitData');
+  if (data) {
+    const { names, payments, groups } = JSON.parse(data);
+    document.getElementById('names').value = names || '';
+    document.getElementById('payments').value = payments || '';
+    document.getElementById('groups').value = groups || '';
+  }
+}
+
+function clearData() {
+  localStorage.removeItem('splitData');
+  document.getElementById('names').value = '';
+  document.getElementById('payments').value = '';
+  document.getElementById('groups').value = '';
+  document.getElementById('result').textContent = '資料已清除';
+}
+
+function calculate() {
+  saveData();
+  const names = document.getElementById('names').value.split(',').map(s => s.trim()).filter(Boolean);
+  const pays = document.getElementById('payments').value.split(',').map(v => parseFloat(v.trim()) || 0);
+  const groupInput = document.getElementById('groups').value.trim();
+
+  if (names.length !== pays.length) {
+    alert('⚠️ 人名與金額數量不一致！');
+    return;
+  }
+
+  const total = pays.reduce((a, b) => a + b, 0);
+  const avg = total / names.length;
+  let result = `💰 總金額：$${total.toFixed(2)}\n👥 每人應分攤：$${avg.toFixed(2)}\n\n`;
+
+  const balance = {};
+  names.forEach((n, i) => balance[n] = pays[i] - avg);
+
+  // 組合處理
+  let groups = [];
+  if (groupInput) {
+    groups = groupInput.split(',').map(g => g.trim().split('+').map(s => s.trim()).filter(Boolean));
+  }
+
+  const groupedPeople = groups.flat();
+  names.forEach(n => {
+    if (!groupedPeople.includes(n)) {
+      groups.push([n]);
+    }
+  });
+
+  const groupBalances = groups.map(g => {
+    const sum = g.reduce((acc, person) => acc + (balance[person] || 0), 0);
+    return { members: g, diff: sum };
+  });
+
+  result += "=== 每人收付狀況 ===\n";
+  names.forEach(n => {
+    const diff = balance[n];
+    result += `${n}：${diff >= 0 ? "應收" : "應付"} $${Math.abs(diff).toFixed(2)}\n`;
+  });
+
+  result += `\n=== 組合結算 ===\n`;
+  groupBalances.forEach(g => {
+    const title = g.members.join('＋');
+    result += `${title}：${g.diff >= 0 ? "應收" : "應付"} $${Math.abs(g.diff).toFixed(2)}\n`;
+  });
+
+  // 簡化收付建議
+  const payers = groupBalances.filter(g => g.diff < 0).map(g => ({ group: g.members.join('＋'), amount: -g.diff }));
+  const receivers = groupBalances.filter(g => g.diff > 0).map(g => ({ group: g.members.join('＋'), amount: g.diff }));
+
+  result += `\n=== 建議轉帳方式 ===\n`;
+  for (let p of payers) {
+    let remain = p.amount;
+    for (let r of receivers) {
+      if (r.amount <= 0) continue;
+      const transfer = Math.min(remain, r.amount);
+      if (transfer > 0) {
+        result += `${p.group} → ${r.group}：$${transfer.toFixed(2)}\n`;
+        remain -= transfer;
+        r.amount -= transfer;
+        if (remain <= 0) break;
+      }
+    }
+  }
+
+  document.getElementById('result').textContent = result;
+}
+
+// 自動載入上次輸入資料
+loadData();
+</script>
+
+</body>
+</html>
